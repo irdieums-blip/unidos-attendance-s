@@ -61,6 +61,13 @@ header{background:linear-gradient(135deg,var(--pr),var(--g2));box-shadow:0 4px 1
 <section class="sec" id="s-sum"><div class="bar"><button id="csv" class="p">Export month (CSV)</button><button onclick="print()">Print</button></div>
 <div class="st" id="daily"></div><p class="mu" id="sumn"></p><div style="overflow-x:auto"><table><thead><tr><th>Staff</th><th>Present</th><th>Late</th><th>Leave</th><th>Absent</th><th>Hours</th><th>Rate</th></tr></thead><tbody id="sb"></tbody></table></div></section>
 
+<section class="sec" id="s-smart"><div class="st"><b>Smart check-in</b><p class="mu">Look at the camera or use your fingerprint. The app records your coming or out time and answers with a voice.</p>
+<div class="row"><button class="p" id="kface">🙂 Face check-in / out</button><button class="p" id="kfp">🖐 Fingerprint check-in / out</button></div>
+<div class="ln"><span class="mu">Voice reply</span><select id="klang" style="flex:none"><option value="en-GB">English</option><option value="fr-FR">Français</option><option value="">Off</option></select></div>
+<video id="kv" playsinline muted style="width:100%;max-width:420px;border-radius:12px;display:none;margin-top:10px"></video>
+<div id="kmsg" style="font-size:18px;font-weight:700;margin-top:10px"></div></div>
+<div class="st" id="kadm" style="display:none"></div></section>
+
 <section class="sec" id="s-stf"><p class="mu" id="dirn"></p><div id="dir"></div></section>
 
 <section class="sec" id="s-set"><div class="st"><b>Organisation branding</b><p class="mu" id="perm"></p>
@@ -74,7 +81,7 @@ header{background:linear-gradient(135deg,var(--pr),var(--g2));box-shadow:0 4px 1
 <div class="st" hidden><b>Staff names</b><p class="mu">One per line, up to 20.</p><textarea id="stin" rows="12" style="width:100%;box-sizing:border-box"></textarea><div class="row"><button class="p" id="ssv">Save staff names</button></div></div>
 <p class="mu">Tip: on your phone, open the page menu and choose “Add to Home Screen” to keep it like an app.</p></section>
 </main>
-<nav><div id="navlogo"></div><button class="on" data-t="dash"><span>🏠</span>Dashboard</button><button data-t="reg"><span>📋</span>Register</button><button data-t="sum"><span>📊</span>Reports</button><button data-t="stf"><span>👥</span>Staff</button><button data-t="set"><span>⚙️</span>Settings</button></nav>
+<nav><div id="navlogo"></div><button class="on" data-t="dash"><span>🏠</span>Dashboard</button><button data-t="reg"><span>📋</span>Register</button><button data-t="smart"><span>🔐</span>Smart check-in</button><button data-t="sum"><span>📊</span>Reports</button><button data-t="stf"><span>👥</span>Staff</button><button data-t="set"><span>⚙️</span>Settings</button></nav>
 </div>
 
 <dialog id="sc"><h3 style="margin:0 0 8px">Scan staff badge</h3><video id="sv2" playsinline muted style="width:100%;border-radius:10px;background:#000"></video><div class="mu" id="sm" style="margin-top:6px"></div><div class="ln"><input id="manual" placeholder="Or type Staff ID / badge code"><button id="mgo">Go</button></div><div class="row"><span style="flex:1"></span><button id="scx">Close</button></div></dialog>
@@ -134,7 +141,7 @@ $("#mo").innerHTML=MN.map((m,i)=>`<option value="${i}">${m}</option>`).join("");
 $("#yr").innerHTML=[T.getFullYear()-1,T.getFullYear(),T.getFullYear()+1].map(y=>`<option>${y}</option>`).join("");$("#yr").value=T.getFullYear();
 const av=i=>{const p=roster[i]||{};return p.photo?`<img src="${p.photo}" alt="" style="width:40px;height:40px;border-radius:50%;object-fit:cover">`:`<div style="width:40px;height:40px;border-radius:50%;background:var(--hd);display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--pr)">${esc((staff[i]||"?")[0])}</div>`};
 let pi=0,pphoto="";
-function dir(){$("#dirn").textContent=canEdit?"Tap Edit to add a photo, post, email and phone for each person.":"Staff directory";
+function dir(){kadmin();$("#dirn").textContent=canEdit?"Tap Edit to add a photo, post, email and phone for each person.":"Staff directory";
  $("#dir").innerHTML=staff.map((n,i)=>{const p=roster[i]||{},c=contacts[i]||{};return `<div class="st"><div class="top"><div style="display:flex;gap:10px;align-items:center">${av(i)}<div><b>${esc(n)}</b><div class="mu">${esc(p.post||"No post yet")}${p.sid?" · ID "+esc(p.sid):""}${p.dept?" · "+esc(p.dept):""}</div>${canEdit?`<div class="mu">${esc(c.email||"")} ${esc(c.phone||"")} ${esc(c.gender||"")}</div>`:""}</div></div>${canEdit?`<div style='display:flex;flex-direction:column;gap:6px'><button data-pe='${i}'>Edit</button><button data-pb='${i}'>Badge</button></div>`:""}</div></div>`}).join("");
  $("#dir").querySelectorAll("[data-pe]").forEach(b=>b.onclick=()=>openProf(+b.dataset.pe));$("#dir").querySelectorAll("[data-pb]").forEach(b=>b.onclick=()=>openBadge(+b.dataset.pb))}
 function setPh(){$("#pph").innerHTML=pphoto?`<img src="${pphoto}" style="width:100%;height:100%;object-fit:cover">`:""}
@@ -172,6 +179,41 @@ async function checkNow(i){if(selDate!==iso(T))return toast('Open today in the R
  if(r.in&&!confirm('Check out '+staff[i]+' now?'))return;
  const t=new Date(),v=String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0');
  await save(i,r.in?{out:v,outAt:t.toISOString()}:{in:v,inAt:t.toISOString()})}
+let FA=null,FD={},FR={},KS=null;
+const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const u8=x=>Uint8Array.from(atob(x.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+try{$('#klang').value=localStorage.getItem('ulang')||'en-GB'}catch(e){}
+$('#klang').onchange=()=>{try{localStorage.setItem('ulang',$('#klang').value)}catch(e){}};
+function say(t){const l=$('#klang').value;if(!l||!window.speechSynthesis)return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang=l;speechSynthesis.speak(u)}catch(e){}}
+function kmsg(en,fr){const t=($('#klang').value.startsWith('fr')&&fr)?fr:en;$('#kmsg').textContent=t;say(t)}
+function stopK(){KS&&KS.getTracks().forEach(t=>t.stop());KS=null;$('#kv').style.display='none'}
+function loadFA(){return FA||(FA=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/dist/face-api.js';s.onload=async()=>{try{const u='https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/model/';await faceapi.nets.tinyFaceDetector.loadFromUri(u);await faceapi.nets.faceLandmark68Net.loadFromUri(u);await faceapi.nets.faceRecognitionNet.loadFromUri(u);ok()}catch(e){FA=null;no(e)}};s.onerror=()=>{FA=null;no()};document.head.appendChild(s)}))}
+async function doCheck(i,via){const n=new Date();if(!(n.getDay()%6))return kmsg('Weekends are not recorded.','Les week-ends ne sont pas enregistrés.');
+ const td=iso(n),ref=db.collection('attendance').doc(td+'_'+i),sn=await ref.get(),r=sn.exists?sn.data():{},nm=staff[i].split(' ')[0];
+ if(r.in&&r.out)return kmsg(nm+', you are already done for today.',nm+', vous avez déjà terminé pour aujourd hui.');
+ const h=n.getHours(),v=String(h).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0'),f=r.in?'out':'in';
+ await ref.set({...r,[f]:v,[f+'At']:n.toISOString(),[f+'Via']:via,date:td,ym:td.slice(0,7),i,name:staff[i]});
+ const g=h<12?'Good morning':h<17?'Good afternoon':'Good evening',gf=h<17?'Bonjour':'Bonsoir';
+ kmsg(f=='in'?g+', '+nm+'. You are checked in at '+v+'.'+(v>brand.start?' You are late.':''):'Goodbye, '+nm+'. You are checked out at '+v+'. Have a good evening.',f=='in'?gf+' '+nm+'. Arrivée enregistrée à '+v+'.':'Au revoir '+nm+'. Départ enregistré à '+v+'.')}
+async function faceScan(){const ids=Object.keys(FD);if(!ids.length)return kmsg('No faces enrolled yet. Ask the admin.','Aucun visage enregistré.');
+ try{kmsg('Loading, please wait','Chargement, patientez');await loadFA();const v=$('#kv');KS=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}});v.srcObject=KS;v.style.display='block';await v.play();kmsg('Look at the camera','Regardez la caméra');
+  const t0=Date.now();while(Date.now()-t0<15000){const d=await faceapi.detectSingleFace(v,new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks().withFaceDescriptor();
+   if(d){let best=-1,bd=9;ids.forEach(k=>{const x=faceapi.euclideanDistance(d.descriptor,FD[k]);if(x<bd){bd=x;best=+k}});stopK();if(bd<0.5)return await doCheck(best,'Face');return kmsg('Face not recognised. Try again or see the admin.','Visage non reconnu.')}
+   await new Promise(r=>setTimeout(r,300))}
+  stopK();kmsg('No face found. Try again.','Aucun visage détecté.')}catch(e){stopK();kmsg('The camera or face model could not load. Check the connection and camera permission.','Caméra ou modèle indisponible.')}}
+async function enrol(i){if(!db||!canEdit)return;try{kmsg('Loading, please wait','Chargement');await loadFA();const v=$('#kv');KS=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}});v.srcObject=KS;v.style.display='block';await v.play();kmsg('Look at the camera and keep still','Regardez la caméra');
+ const ds=[],t0=Date.now();while(ds.length<3&&Date.now()-t0<20000){const d=await faceapi.detectSingleFace(v,new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks().withFaceDescriptor();if(d)ds.push(d.descriptor);await new Promise(r=>setTimeout(r,500))}
+ stopK();if(ds.length<3)return kmsg('Face not captured. Try again with better light.','Visage non capturé.');
+ const avg=Array.from(ds[0],(_,k)=>+((ds[0][k]+ds[1][k]+ds[2][k])/3).toFixed(5));
+ await db.doc('config/faces').set({d:{[i]:avg}},{merge:true});kmsg(staff[i]+' is enrolled.',staff[i]+' est enregistré.')}catch(e){stopK();kmsg('Could not enrol. Check camera permission and connection.','Échec.')}}
+async function fpScan(){let b=null;try{b=JSON.parse(localStorage.getItem('unidos_pk')||'null')}catch(e){}
+ if(!b)return kmsg('This phone is not registered for fingerprint. Ask the admin to register it.','Ce téléphone n est pas enregistré.');
+ try{await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),allowCredentials:[{type:'public-key',id:u8(b.id),transports:['internal']}],userVerification:'required',timeout:60000}});await doCheck(b.i,'Fingerprint')}catch(e){kmsg('Fingerprint check failed or was cancelled.','Échec de la vérification.')}}
+async function regFp(){const i=+$('#kfsel').value;try{const c=await navigator.credentials.create({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rp:{name:'Unidos SIC'},user:{id:crypto.getRandomValues(new Uint8Array(16)),name:staff[i],displayName:staff[i]},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required'},timeout:60000}});localStorage.setItem('unidos_pk',JSON.stringify({i,id:b64(c.rawId)}));kmsg('This phone is now registered for '+staff[i]+'.','Téléphone enregistré pour '+staff[i]+'.')}catch(e){kmsg('Fingerprint registration failed.','Échec de l enregistrement.')}}
+function kadmin(){const el=$('#kadm');if(!el)return;el.style.display=canEdit?'':'none';if(!canEdit)return;
+ el.innerHTML=`<b>Admin: enrol faces and phones</b><p class='mu'>Enrol a face only with the staff member present and with their consent.</p>`+staff.map((n,i)=>`<div class='act'>${av(i)}<div><b style='font-size:14px'>${esc(n)}</b><div class='mu'>${FD[i]?'Face enrolled ✔':'No face yet'}</div></div><small><button data-en='${i}'>${FD[i]?'Re-enrol':'Enrol face'}</button></small></div>`).join('')+`<div class='ln'><select id='kfsel'>${staff.map((n,i)=>`<option value='${i}'>${esc(n)}</option>`).join('')}</select><button id='kfreg'>Register this phone fingerprint</button></div>`;
+ el.querySelectorAll('[data-en]').forEach(b=>b.onclick=()=>enrol(+b.dataset.en));$('#kfreg').onclick=regFp}
+$('#kface').onclick=faceScan;$('#kfp').onclick=fpScan;
 function tiles(){let p=0,l=0,v=0;staff.forEach((n,i)=>{const r=cache[selDate+'_'+i]||{};if(r.in){p++;if(r.in>brand.start)l++}else if(r.status)v++});$('#tiles').innerHTML=[['Present',p],['Late',l],['On leave',v],['Not yet',staff.length-p-v]].map(a=>`<div class='tile'><b>${a[1]}</b><span>${a[0]}</span></div>`).join('')}
 let faceImg='',fstream=null,cstream=null,ctimer=null,last='';
 function stopCam(){clearInterval(ctimer);cstream&&cstream.getTracks().forEach(t=>t.stop());cstream=null}
@@ -248,7 +290,7 @@ $("#bio").onclick=async()=>{try{if(!window.PublicKeyCredential||!await PublicKey
 $("#sv").onclick=async()=>{if(!inked&&!bioOk&&!faceImg)return $("#bs").textContent="Please sign or verify with biometric first.";
  await save(cur,{sig:inked?cv.toDataURL("image/png"):"",face:faceImg,method:[bioOk&&"Biometric ✔",faceImg&&"Face check ✔",inked&&"Signed"].filter(Boolean).join(" + "),signedAt:new Date().toISOString()});$("#dlg").close()};
 /* nav + branding */
-document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x==b));document.querySelectorAll(".sec").forEach(s=>s.classList.toggle("on",s.id=="s-"+b.dataset.t));$(".bar").style.display=["set","stf"].includes(b.dataset.t)?"none":""});
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x==b));document.querySelectorAll(".sec").forEach(s=>s.classList.toggle("on",s.id=="s-"+b.dataset.t));$(".bar").style.display=["set","stf","smart"].includes(b.dataset.t)?"none":""});
 function applyBrand(){document.documentElement.style.setProperty("--pr",brand.color);if(brand.theme!=null&&TH[brand.theme]){const t=TH[brand.theme],r=document.documentElement.style;r.setProperty("--g2",t[2]);r.setProperty("--sb",t[2]);if(!matchMedia("(prefers-color-scheme: dark)").matches)r.setProperty("--bg",t[3])}if(brand.bg&&!matchMedia("(prefers-color-scheme: dark)").matches)document.documentElement.style.setProperty("--bg",brand.bg);$("#org").textContent=brand.org;document.title=brand.org+" – Attendance";
  $("#lg").innerHTML=brand.logo?`<img src="${brand.logo}" alt="" style="width:100%;height:100%;object-fit:contain;border-radius:12px">`:esc((brand.org||"U")[0]);
  $("#orgin").value=brand.org;$("#col").value=brand.color;$("#startin").value=brand.start;
@@ -266,6 +308,6 @@ weeks();applyBrand();$("#stin").value=staff.join("\n");
  db.collection("roster").onSnapshot(s=>{roster={};s.docs.forEach(d=>roster[+d.id.slice(1)]=d.data());staff=staff.map((n,i)=>(roster[i]&&roster[i].name)||n);render();dir()},e=>{});
  if(canEdit)db.collection("contacts").onSnapshot(s=>{contacts={};s.docs.forEach(d=>contacts[+d.id.slice(1)]=d.data());dir()},e=>{});
  db.doc("config/staff").onSnapshot(s=>{if(false){staff=s.data().names;$("#stin").value=staff.join("\n");render()}});
- db.doc("config/brand").onSnapshot(s=>{if(s.exists){brand={...brand,...s.data()};applyBrand();render()}});sub()})();
+ db.doc("config/faces").onSnapshot(s=>{FR=(s.exists&&s.data().d)||{};FD={};for(const k in FR)FD[k]=new Float32Array(FR[k]);kadmin()});db.doc("config/brand").onSnapshot(s=>{if(s.exists){brand={...brand,...s.data()};applyBrand();render()}});sub()})();
 </script><script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))</script>
 </body></html>
